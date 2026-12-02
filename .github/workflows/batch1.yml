@@ -1,0 +1,30 @@
+name: Run Batch1
+
+on:
+  workflow_dispatch:
+
+jobs:
+  batch1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install ccxt pandas numpy scikit-learn
+
+      - name: Restore cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache1m
+          key: c1m-${{ github.run_id }}
+          restore-keys: c1m-
+
+      - name: Run batch1
+        run: python3 batch1.py
