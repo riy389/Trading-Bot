@@ -24,6 +24,7 @@ jobs:
         with:
           path: cache1m
           key: c1m-${{ github.run_id }}
+          restore-keys: c1m-
 
       - name: Run batch2
         run: python3 batch2.py
