@@ -3,9 +3,9 @@
 UJI PRICE ACTION 5m: BREAKOUT DARI RANGE + ENTRY PULLBACK (limit). Aturan beku, tidak di-tune. Dua varian exit diuji.
 Candle 5m Binance perp (monthly klines), data setelah 2026-05-01 tidak dipakai (holdout). 13 koin selain BTC = satu portofolio, BTC referensi.
 Swing: high[j] lebih tinggi dari n candle kiri dan n candle kanan (n=3; plateau dicek n=2 dan n=4). Swing terkonfirmasi di close candle j+n.
-Struktur dari swing terkonfirmasi: dua swing high dan dua swing low terakhir naik semua = TREND NAIK, turun semua = TREND TURUN, selain itu RANGE.
-Batas range = swing high dan swing low terakhir (RH, RL). Trade hanya saat RANGE: close candle i melewati RH (long) / RL (short),
-dinilai dengan swing yang terkonfirmasi sebelum candle i. Trend naik/turun tidak di-trade. Satu percobaan per level (level sama tidak diulang).
+RANGE = dua swing high terakhir sejajar dan dua swing low terakhir sejajar (selisih <= 25% tinggi range). Resistance RH = yang tertinggi dari dua swing high,
+support RL = yang terendah dari dua swing low. Selain itu (trend atau bentuk lain) tidak di-trade. Trade: close candle i melewati RH (long) / RL (short),
+dinilai dengan swing yang terkonfirmasi sebelum candle i. Satu percobaan per level (level sama tidak diulang).
 Entry: limit di level yang ditembus. Terisi kalau candle setelah breakout trade menembus level (long: low < RH; short: high > RL),
 harga isi = level (kalau open sudah melewati level, isi di open). Batal setelah 24 candle tanpa terisi. Satu order/posisi per koin.
 R = RH - RL. SL awal = RL (long) / RH (short). Candle isi: hanya SL yang dicek (TP mulai candle berikutnya). SL dan TP satu candle = SL dulu.
@@ -27,7 +27,7 @@ import gates
 from datacoins import SYMS, parse_k1h
 from utswing4h import pf, summ
 
-HOLDOUT, WARM, WAIT, MAIN, NS, TPR = "2026-05-01", 50, 24, 3, (2, 3, 4), 2.0
+HOLDOUT, WARM, WAIT, MAIN, NS, TPR, ALIGN = "2026-05-01", 50, 24, 3, (2, 3, 4), 2.0, 0.25
 NT = {"A": 52, "B": 53}
 MAKER, TAKER, HALF_DEF = 0.0002, 0.0006, 0.00005
 HALF = {"BTC": 1e-6, "ETH": 4e-6, "SOL": 9e-6, "NEAR": 2e-5, "TRX": 4e-5, "ATOM": 5.6e-4, "DOT": 9.9e-4}
@@ -78,11 +78,13 @@ def sim(o, h, l, c, swh, swl, n, mode):
                 out.append((jin, i, d, e, x, r, kd))
                 state = 0
         elif state == 0 and i >= WARM and len(H) == 2 and len(L) == 2:
-            if not (H[1] > H[0] and L[1] > L[0]) and not (H[1] < H[0] and L[1] < L[0]) and H[1] > L[1]:
-                if c[i] > H[1] and last != (1, H[1]):
-                    state, d, lvl, stp, r, exp, last, nsig = 1, 1, H[1], L[1], H[1] - L[1], i + WAIT, (1, H[1]), nsig + 1
-                elif c[i] < L[1] and last != (-1, L[1]):
-                    state, d, lvl, stp, r, exp, last, nsig = 1, -1, L[1], H[1], H[1] - L[1], i + WAIT, (-1, L[1]), nsig + 1
+            rh, rl = max(H), min(L)
+            w = rh - rl
+            if w > 0 and abs(H[1] - H[0]) <= ALIGN * w and abs(L[1] - L[0]) <= ALIGN * w:
+                if c[i] > rh and last != (1, rh):
+                    state, d, lvl, stp, r, exp, last, nsig = 1, 1, rh, rl, w, i + WAIT, (1, rh), nsig + 1
+                elif c[i] < rl and last != (-1, rl):
+                    state, d, lvl, stp, r, exp, last, nsig = 1, -1, rl, rh, w, i + WAIT, (-1, rl), nsig + 1
         j = i - n
         if j >= 0:
             if swh[j]:
