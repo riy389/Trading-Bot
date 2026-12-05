@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-UJI PRICE ACTION 5m: BREAKOUT DARI RANGE + ENTRY PULLBACK (limit). Aturan beku, tidak di-tune. Dua varian exit diuji.
+UJI PRICE ACTION 5m: BREAKOUT DARI RANGE + ENTRY PULLBACK (konfirmasi 1 candle). Aturan beku, tidak di-tune. Dua varian exit diuji.
 Candle 5m Binance perp (monthly klines), data setelah 2026-05-01 tidak dipakai (holdout). 13 koin selain BTC = satu portofolio, BTC referensi.
 Swing: high[j] lebih tinggi dari n candle kiri dan n candle kanan (n=3; plateau dicek n=2 dan n=4). Swing terkonfirmasi di close candle j+n.
 RANGE = dua swing high terakhir sejajar dan dua swing low terakhir sejajar (selisih <= 25% tinggi range). Resistance RH = yang tertinggi dari dua swing high,
 support RL = yang terendah dari dua swing low. Selain itu (trend atau bentuk lain) tidak di-trade. Trade: close candle i melewati RH (long) / RL (short),
 dinilai dengan swing yang terkonfirmasi sebelum candle i. Satu percobaan per level (level sama tidak diulang).
-Entry: limit di level yang ditembus. Terisi kalau candle setelah breakout trade menembus level (long: low < RH; short: high > RL),
-harga isi = level (kalau open sudah melewati level, isi di open). Batal setelah 24 candle tanpa terisi. Satu order/posisi per koin.
-R = RH - RL. SL awal = RL (long) / RH (short). Candle isi: hanya SL yang dicek (TP mulai candle berikutnya). SL dan TP satu candle = SL dulu.
-Gap melewati SL = keluar di open.
+Entry: setelah breakout tunggu pullback (long: low <= RH; short: high >= RL), lalu 1 candle konfirmasi = candle (boleh candle pullback itu sendiri)
+yang close kembali di atas level dan bullish (short: di bawah level dan bearish). Entry market di open candle berikutnya. Batal kalau 24 candle
+tanpa konfirmasi atau ada close melewati SL. Satu setup/posisi per koin. SL awal = RL (long) / RH (short). R = jarak entry ke SL.
+SL dan TP satu candle = SL dulu. Gap melewati SL = keluar di open.
 Varian A TRAIL: SL naik (long) ke swing low yang terbentuk sesudah isi dan lebih tinggi dari SL, berlaku candle berikutnya setelah terkonfirmasi. Tanpa TP.
 Varian B TP: target tetap 2R (limit), SL tetap.
-Biaya (persen harga): entry limit maker 0,02%; exit SL taker 0,06% + setengah spread koin; exit TP maker 0,02%. Dalam R = persen / (R / entry).
+Biaya (persen harga): entry market taker 0,06% + setengah spread koin; exit SL sama; exit TP limit maker 0,02%. Dalam R = persen / (R / entry).
 Setengah spread dari order book Bitget 5 Des 2026 (BTC ETH SOL NEAR TRX ATOM DOT); 7 koin lain default 0,005%.
 Funding nyata dari riwayat Binance seperti utswing4h. Modal dan jumlah posisi tidak dibatasi.
 LULUS (dikunci sebelum lihat hasil), per varian: gate LOLOS (N_TRIED=52 untuk A, 53 untuk B), PF net >= 1,2 dan net/trade > 0 di IS dan OOS,
@@ -56,23 +56,29 @@ def sim(o, h, l, c, swh, swl, n, mode):
     H, L = [], []
     state = d = jin = exp = 0
     lvl = stp = tp = r = e = 0.0
+    touched = False
     for i in range(N):
-        if state == 1 and i > exp:
-            state = 0
-        if state == 1:
-            if d > 0 and l[i] < lvl:
-                e, state, jin = min(lvl, o[i]), 2, i
-            elif d < 0 and h[i] > lvl:
-                e, state, jin = max(lvl, o[i]), 2, i
-            if state == 2:
-                tp = lvl + d * TPR * r
+        if state == 3:
+            e, state, jin = o[i], 2, i
+            r = abs(e - stp)
+            tp = e + d * TPR * r
+            if r <= 0 or (d > 0 and e <= stp) or (d < 0 and e >= stp):
+                state = 0
+        elif state == 1:
+            if i > exp or (d > 0 and c[i] < stp) or (d < 0 and c[i] > stp):
+                state = 0
+            else:
+                if (d > 0 and l[i] <= lvl) or (d < 0 and h[i] >= lvl):
+                    touched = True
+                if touched and ((d > 0 and c[i] > lvl and c[i] > o[i]) or (d < 0 and c[i] < lvl and c[i] < o[i])):
+                    state = 3
         if state == 2:
             x = kd = None
             if (d > 0 and o[i] <= stp) or (d < 0 and o[i] >= stp):
                 x, kd = o[i], "sl"
             elif (d > 0 and l[i] <= stp) or (d < 0 and h[i] >= stp):
                 x, kd = stp, "sl"
-            elif mode == "B" and i > jin and ((d > 0 and h[i] > tp) or (d < 0 and l[i] < tp)):
+            elif mode == "B" and i >= jin and ((d > 0 and h[i] > tp) or (d < 0 and l[i] < tp)):
                 x, kd = (max(tp, o[i]) if d > 0 else min(tp, o[i])), "tp"
             if x is not None:
                 out.append((jin, i, d, e, x, r, kd))
@@ -82,9 +88,9 @@ def sim(o, h, l, c, swh, swl, n, mode):
             w = rh - rl
             if w > 0 and abs(H[1] - H[0]) <= ALIGN * w and abs(L[1] - L[0]) <= ALIGN * w:
                 if c[i] > rh and last != (1, rh):
-                    state, d, lvl, stp, r, exp, last, nsig = 1, 1, rh, rl, w, i + WAIT, (1, rh), nsig + 1
+                    state, d, lvl, stp, exp, last, nsig, touched = 1, 1, rh, rl, i + WAIT, (1, rh), nsig + 1, False
                 elif c[i] < rl and last != (-1, rl):
-                    state, d, lvl, stp, r, exp, last, nsig = 1, -1, rl, rh, w, i + WAIT, (-1, rl), nsig + 1
+                    state, d, lvl, stp, exp, last, nsig, touched = 1, -1, rl, rh, i + WAIT, (-1, rl), nsig + 1, False
         j = i - n
         if j >= 0:
             if swh[j]:
@@ -119,7 +125,7 @@ def trades(s, k, f, n, mode, sw):
 def costed(T, scale=1.0):
     tp = (T["kind"] == "tp").to_numpy()
     half = T["coin"].map(HALF).fillna(HALF_DEF).to_numpy() * scale
-    return T.assign(fee=(MAKER + np.where(tp, MAKER, TAKER + half)) / T["sp"])
+    return T.assign(fee=(TAKER + half + np.where(tp, MAKER, TAKER + half)) / T["sp"])
 
 
 def main():
